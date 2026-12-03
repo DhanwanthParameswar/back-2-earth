@@ -1,16 +1,17 @@
-# Build the Web export and put it live on https://back2earth.pp.ua.
+# Build the Web export and put it live on https://back2earth.pp.ua (hosted on Netlify).
 # Runs on every push to main (and by hand from the Actions tab). Same steps as
-# tools/deploy_web.sh: export with the pinned Godot, gzip the wasm, upload over
-# SSH, swap the new build in so visitors never see half of one.
+# tools/deploy_web.sh: export with the pinned Godot, then deploy the folder to Netlify.
+# Netlify compresses the ~40 MB wasm for browsers on its own.
 #
 # The build runs in barichello/godot-ci (Godot + export templates preinstalled);
 # keep its tag equal to the project's Godot version.
 #
 # Repository secrets (Settings > Secrets and variables > Actions):
-#   DEPLOY_SSH_KEY       private key for the server (the OCI .key file)
-#   DEPLOY_HOST          server address
-#   DEPLOY_USER          SSH user (ubuntu)
-#   DEPLOY_KNOWN_HOSTS   the server's public host keys (ssh-keyscan output)
+#   NETLIFY_AUTH_TOKEN   Netlify personal access token
+#   NETLIFY_SITE_ID      the Netlify site's ID (Site configuration > Site details)
+#
+# The ECHO backend (server/) is deployed by deploy-api.yml to Google Cloud Run; see
+# server/DEPLOY.md.
 name: Deploy web build
 
 on:
@@ -20,6 +21,8 @@ on:
       - "**.md"
       - "docs/**"
       - "art_source/**"
+      - "server/**"
+      - ".github/workflows/deploy-api.yml"
   workflow_dispatch:
 
 # One deploy at a time; a newer push replaces a queued or running one.
@@ -59,8 +62,6 @@ jobs:
           godot --headless --path . --export-release "Web" build/web/index.html
           test -s build/web/index.pck && test -s build/web/index.wasm
           cp web/favicon.ico build/web/favicon.ico
-          # The ~40 MB wasm shrinks to ~10 MB; Caddy serves the .gz to browsers that accept it.
-          gzip -9 -k -f build/web/index.wasm
           ls -l build/web
 
       - uses: actions/upload-artifact@v4
@@ -79,31 +80,16 @@ jobs:
           name: web-build
           path: build/web
 
-      - name: Upload and swap in
+      - name: Deploy to Netlify
         env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          HOST: ${{ secrets.DEPLOY_HOST }}
-          USER_NAME: ${{ secrets.DEPLOY_USER }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
         run: |
-          for v in SSH_KEY KNOWN_HOSTS HOST USER_NAME; do
-            [ -n "${!v}" ] || { echo "Missing repository secret for $v (see the top of this file)"; exit 1; }
+          for v in NETLIFY_AUTH_TOKEN NETLIFY_SITE_ID; do
+            [ -n "${!v}" ] || { echo "Missing repository secret $v (see the top of this file)"; exit 1; }
           done
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          tar -C build/web -czf - . | ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
-            "$USER_NAME@$HOST" '
-            set -e
-            sudo rm -rf /var/www/back2earth.new
-            sudo install -d -m 755 /var/www/back2earth.new
-            sudo tar -xzf - -C /var/www/back2earth.new --no-same-owner
-            sudo rm -rf /var/www/back2earth.old
-            [ -d /var/www/back2earth ] && sudo mv /var/www/back2earth /var/www/back2earth.old
-            sudo mv /var/www/back2earth.new /var/www/back2earth
-            ls -l /var/www/back2earth'
-          rm -f ~/.ssh/deploy_key
+          npx --yes netlify-cli@27.20.0 deploy --prod --dir build/web --no-build \
+            --message "${GITHUB_SHA::7}"
 
       - name: Check the site
         run: |

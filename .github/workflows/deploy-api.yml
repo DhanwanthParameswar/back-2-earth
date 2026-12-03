@@ -1,0 +1,73 @@
+# Test the ECHO backend (server/) and deploy it to Google Cloud Run (api.back2earth.pp.ua).
+# Runs on pushes to main that touch server/ (and by hand from the Actions tab).
+# Same command as server/DEPLOY.md: Cloud Build builds server/Dockerfile; the service's
+# settings and secrets carry over from the last deploy.
+#
+# No repository secrets: GitHub signs in to Google with Workload Identity Federation
+# (pool "github", provider "back-2-earth", which accepts only this repo's main branch)
+# as the service account github-deploy (roles: Cloud Run Source Developer, Service Usage
+# Consumer, and Service Account User on the Compute default service account).
+name: Deploy API
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "server/**"
+      - ".github/workflows/deploy-api.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PROJECT_ID: back2earth-api-8353
+  REGION: us-east1
+  SERVICE: back2earth-api
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Unit tests
+        run: python -m unittest discover -s server -p "test_*.py"
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write   # for Workload Identity Federation
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/12253456851/locations/global/workloadIdentityPools/github/providers/back-2-earth
+          service_account: github-deploy@back2earth-api-8353.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy "$SERVICE" --source server --region "$REGION" \
+            --project "$PROJECT_ID" --quiet
+
+      - name: Check the API
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -fsS -m 15 https://api.back2earth.pp.ua/health; then exit 0; fi
+            sleep 10
+          done
+          echo "api.back2earth.pp.ua/health did not answer" >&2
+          exit 1

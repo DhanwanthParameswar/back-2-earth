@@ -124,7 +124,7 @@ Godot web build (GDScript)  ──►  Python companion server  ──►  Googl
 - **Voices:** 150+ scripted lines are pre-recorded with ElevenLabs. Live replies are spoken on the fly and cached on the server.
 - **Cutscenes are code, not video.** The intro and ending films are drawn frame by frame at 320×180 and scaled up, kept in sync with the voice track, and the ending changes with your run.
 - **Saves:** guest saves stay on the device. Accounts sync to the cloud with revision checks, and each save keeps its own crew memory, so starting a new game really does start fresh.
-- **Hosting:** Caddy and Cloudflare on an Oracle Cloud VM. Every push to `main` builds and deploys the web version through GitHub Actions.
+- **Hosting:** the web build is static files on Netlify; every push to `main` builds and deploys it through GitHub Actions. The ECHO backend runs on Google Cloud Run (scales to zero; [server/DEPLOY.md](server/DEPLOY.md)).
 
 ## Run it yourself
 
