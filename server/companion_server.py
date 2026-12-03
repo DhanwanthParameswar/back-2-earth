@@ -71,6 +71,9 @@ GEMINI_KEYS = list(dict.fromkeys(k.strip() for k in [GEMINI_API_KEY, *os.environ
 GEMINI_API_KEY = GEMINI_API_KEY or (GEMINI_KEYS[0] if GEMINI_KEYS else "")
 KEY_COOLDOWN = float(os.environ.get("GEMINI_KEY_COOLDOWN", "30"))
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+# Gemini 3 models "think" before answering unless told not to, which pushed replies past the
+# timeouts below (0.7-7 s instead of ~2 s). "minimal" keeps them fast; "" sends no setting.
+GEMINI_THINKING_LEVEL = os.environ.get("GEMINI_THINKING_LEVEL", "minimal")
 GEMINI_URL = os.environ.get(
     "GEMINI_URL", "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent")
 API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
@@ -360,7 +363,9 @@ def generate_text(system: str, turns: list[tuple[str, str]], max_tokens: int, ti
         payload = _gemini_post(
             GEMINI_URL.format(model=GEMINI_MODEL),
             {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
-             "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.9}}, timeout)
+             "generationConfig": {"maxOutputTokens": max_tokens, "temperature": 0.9,
+                                  **({"thinkingConfig": {"thinkingLevel": GEMINI_THINKING_LEVEL}}
+                                     if GEMINI_THINKING_LEVEL else {})}}, timeout)
         candidates = payload.get("candidates") or []
         if not candidates:
             raise ValueError(f"no candidates (blocked?): {str(payload.get('promptFeedback'))[:120]}")
@@ -568,7 +573,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(503, {"error": "db_unavailable", "message": "Leaderboard is offline"})
 
     def do_OPTIONS(self) -> None:  # noqa: N802 (http.server naming)
-        self._send(204, {})
+        # CORS preflight. A 204 must have no body: strict proxies (Cloud Run's front end)
+        # reject one that does with a 502.
+        self.send_response(204)
+        self.send_header("Access-Control-Max-Age", "86400")
+        self._cors()
+        self.end_headers()
 
     def do_GET(self) -> None:  # noqa: N802
         url = urlsplit(self.path)
