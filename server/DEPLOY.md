@@ -16,12 +16,20 @@ is playing, so the first request after a quiet spell waits a second or two while
   |---|---|
   | `gemini-api-key` | `GEMINI_API_KEY` |
   | `gemini-api-keys` | `GEMINI_API_KEYS` (extra keys, comma-separated) |
-  | `elevenlabs-api-key` | `ELEVENLABS_API_KEY` |
+  | `elevenlabs-api-key` | `ELEVENLABS_API_KEY` (pinned to version 1; the key is invalid since 2026-12, so live voice fails) |
   | `database-url` | `DATABASE_URL` (Tiger/Timescale Cloud Postgres) |
+
+- **Custom domain**: a Cloud Run domain mapping (`gcloud beta run domain-mappings`, made
+  2026-12-03) with a Google-managed certificate. In Cloudflare, `api` is a DNS-only CNAME to
+  `ghs.googlehosted.com`; turning on the orange-cloud proxy breaks certificate renewal. The
+  domain is verified in Google Search Console (TXT record on the apex).
 
 ## Deploy a new version
 
-Cloud Build builds the image from this folder's `Dockerfile` (no local Docker needed):
+Pushing to `main` with changes under `server/` deploys automatically
+(`.github/workflows/deploy-api.yml`: unit tests, then this same command, signed in to Google
+through Workload Identity Federation, no stored keys). By hand, Cloud Build builds the image
+from this folder's `Dockerfile` (no local Docker needed):
 
 ```bash
 gcloud run deploy back2earth-api --source server --region us-east1
@@ -40,7 +48,8 @@ gcloud run deploy back2earth-api --source server --region us-east1 \
 
 ```bash
 printf %s "$NEW_KEY" | gcloud secrets versions add elevenlabs-api-key --data-file=-
-gcloud run services update back2earth-api --region us-east1   # new revision picks up :latest
+gcloud run services update back2earth-api --region us-east1 \
+  --update-secrets ELEVENLABS_API_KEY=elevenlabs-api-key:latest   # undo the version-1 pin
 ```
 
 Then disable the old version (`gcloud secrets versions disable <n> --secret ...`): the

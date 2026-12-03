@@ -10,8 +10,8 @@
 #   NETLIFY_AUTH_TOKEN   Netlify personal access token
 #   NETLIFY_SITE_ID      the Netlify site's ID (Site configuration > Site details)
 #
-# The ECHO backend (server/) is not deployed by this workflow: it runs on Google Cloud
-# Run, see server/DEPLOY.md.
+# The ECHO backend (server/) is deployed by deploy-api.yml to Google Cloud Run; see
+# server/DEPLOY.md.
 name: Deploy web build
 
 on:
@@ -21,6 +21,8 @@ on:
       - "**.md"
       - "docs/**"
       - "art_source/**"
+      - "server/**"
+      - ".github/workflows/deploy-api.yml"
   workflow_dispatch:
 
 # One deploy at a time; a newer push replaces a queued or running one.

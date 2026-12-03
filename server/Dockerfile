@@ -10,9 +10,11 @@ WORKDIR /app
 COPY companion_server.py escape_dialogue.py game_db.py save_games.py ./
 
 # Cloud Run sends traffic to $PORT (8080) and puts the visitor's IP last in X-Forwarded-For.
+# Gemini flash-lite NPC replies take up to ~7 s; the code default of 6 s timed most out.
 ENV COMPANION_HOST=0.0.0.0 \
     PORT=8080 \
     CLIENT_IP_HEADER=X-Forwarded-For \
+    NPC_MODEL_TIMEOUT=12 \
     PYTHONUNBUFFERED=1
 USER nobody
 EXPOSE 8080
