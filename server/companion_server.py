@@ -60,7 +60,8 @@ import game_db
 import escape_dialogue
 
 HOST = os.environ.get("COMPANION_HOST", "127.0.0.1")
-PORT = int(os.environ.get("COMPANION_PORT", "8787"))
+PORT = int(os.environ.get("PORT") or os.environ.get("COMPANION_PORT", "8787"))  # PORT: Cloud Run
+CLIENT_IP_HEADER = os.environ.get("CLIENT_IP_HEADER", "CF-Connecting-IP")
 
 # --- Text model: Google Gemini (preferred) or Anthropic --------------------------------
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "") or os.environ.get("GOOGLE_API_KEY", "")
@@ -523,8 +524,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _client(self) -> str:
-        # Behind Cloudflare + Caddy; the firewall only lets Cloudflare in, so this is trustworthy.
-        return self.headers.get("CF-Connecting-IP") or self.client_address[0]
+        # The visitor's IP (for rate limits and logs) comes from a header the hosting proxy
+        # sets; trust only the one that proxy controls. CLIENT_IP_HEADER picks it:
+        # CF-Connecting-IP behind Cloudflare, X-Forwarded-For on Cloud Run (whose front end
+        # appends the real address, so take the last entry; earlier ones are client-supplied).
+        value = self.headers.get(CLIENT_IP_HEADER, "")
+        if CLIENT_IP_HEADER.lower() == "x-forwarded-for":
+            value = value.rsplit(",", 1)[-1]
+        return value.strip() or self.client_address[0]
 
     def _limited(self, bucket: str) -> bool:
         wait = LIMITS.allow(bucket, self._client())
